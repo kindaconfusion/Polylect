@@ -39,6 +39,8 @@ struct ChatView: View {
             ZStack(alignment: .leading) {
                 chatContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(sidebarDrag(width: sidebarWidth, opening: true))
                     .accessibilityHidden(isSidebarOpen)
 
                 if sidebarProgress > 0 || isSidebarOpen || isDraggingSidebar {
@@ -54,7 +56,25 @@ struct ChatView: View {
                         .zIndex(1)
                 }
 
-                sidebar
+                ChatSidebar(
+                    conversations: viewModel.orderedConversations,
+                    selectedID: viewModel.selectedConversationID,
+                    isBlocked: viewModel.isHistoryLoadBlocked,
+                    onClose: { setSidebarOpen(false) },
+                    onNewChat: {
+                        viewModel.newChat()
+                        setSidebarOpen(false)
+                    },
+                    onSelect: { id in
+                        viewModel.selectConversation(id)
+                        setSidebarOpen(false)
+                    },
+                    onRename: { conversation in
+                        renameTitle = conversation.title
+                        dialog = .rename(conversation.id)
+                    },
+                    onDelete: { id in dialog = .delete(id) }
+                )
                     .frame(width: sidebarWidth)
                     .frame(maxHeight: .infinity, alignment: .topLeading)
                     .background {
@@ -69,15 +89,6 @@ struct ChatView: View {
                     .accessibilityHidden(!isSidebarOpen)
                     .zIndex(2)
 
-                if !isSidebarOpen {
-                    Color.clear
-                        .frame(width: 20)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(sidebarDrag(width: sidebarWidth, opening: true))
-                        .accessibilityHidden(true)
-                        .zIndex(3)
-                }
             }
         }
         .alert(dialog?.title ?? "", isPresented: Binding(
@@ -116,8 +127,12 @@ struct ChatView: View {
     private func sidebarDrag(width: CGFloat, opening: Bool) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
-                guard width > 0,
+                guard opening ? !isSidebarOpen : isSidebarOpen,
+                      width > 0,
                       abs(value.translation.width) > abs(value.translation.height) else { return }
+                if !isDraggingSidebar {
+                    guard opening ? value.translation.width > 0 : value.translation.width < 0 else { return }
+                }
                 if opening && !isDraggingSidebar {
                     inputFocused = false
                 }
@@ -126,74 +141,12 @@ struct ChatView: View {
                 sidebarProgress = min(1, max(0, startingProgress + value.translation.width / width))
             }
             .onEnded { value in
-                guard isDraggingSidebar, width > 0 else { return }
+                guard opening ? !isSidebarOpen : isSidebarOpen,
+                      isDraggingSidebar, width > 0 else { return }
                 let startingProgress: CGFloat = opening ? 0 : 1
                 let projectedProgress = startingProgress + value.predictedEndTranslation.width / width
                 setSidebarOpen(projectedProgress >= 0.5)
             }
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Chats").font(.title2.bold())
-                Spacer()
-                Button {
-                    setSidebarOpen(false)
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .accessibilityLabel("Close sidebar")
-            }
-            Button {
-                viewModel.newChat()
-                setSidebarOpen(false)
-            } label: {
-                Label("New chat", systemImage: "square.and.pencil")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .disabled(viewModel.isHistoryLoadBlocked)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(viewModel.orderedConversations) { conversation in
-                        let selected = conversation.id == viewModel.selectedConversationID
-                        Button {
-                            viewModel.selectConversation(conversation.id)
-                            setSidebarOpen(false)
-                        } label: {
-                            Text(conversation.title)
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                                .background(selected ? Color.accentColor.opacity(0.18) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 12))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .contextMenu {
-                            Button("Rename", systemImage: "pencil") {
-                                renameTitle = conversation.title
-                                dialog = .rename(conversation.id)
-                            }
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                dialog = .delete(conversation.id)
-                            }
-                        }
-                        .accessibilityAction(named: Text("Rename")) {
-                            renameTitle = conversation.title
-                            dialog = .rename(conversation.id)
-                        }
-                        .accessibilityAction(named: Text("Delete")) {
-                            dialog = .delete(conversation.id)
-                        }
-                    }
-                }
-            }
-            .disabled(viewModel.isHistoryLoadBlocked)
-        }
-        .padding(20)
     }
 
     private var chatContent: some View {
@@ -226,21 +179,10 @@ struct ChatView: View {
                 }
                 .padding(.horizontal)
             }
-            ScrollView {
-                ForEach(viewModel.messages) { message in
-                    Text(message.content)
-                        .padding()
-                        .background(message.sender == 0 ? Color.blue : Color(white: 0.2))
-                        .foregroundColor(.white)
-                        .cornerRadius(10)
-                        .frame(maxWidth: .infinity, alignment: message.sender == 0 ? .trailing : .leading)
-                }
-                .padding()
-            }.zIndex(0)
-            .scrollDismissesKeyboard(.interactively)
-            .onTapGesture {
+            MessageList(messages: viewModel.messages) {
                 inputFocused = false
             }
+            .zIndex(0)
 
             if let errorMessage = viewModel.errorMessage {
                 Text(errorMessage)
@@ -248,30 +190,15 @@ struct ChatView: View {
                     .padding(.horizontal)
             }
 
-            HStack {
-                TextField("Message...", text: $viewModel.input, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...4)
-                    .padding(12)
-                    .disabled(viewModel.isHistoryLoadBlocked)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
-                    .focused($inputFocused)
-
-                Button {
+            ChatComposer(
+                input: $viewModel.input,
+                inputFocused: $inputFocused,
+                isSending: viewModel.isSending,
+                isBlocked: viewModel.isHistoryLoadBlocked,
+                onSend: {
                     Task { await viewModel.sendMessage() }
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 20, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .glassEffect(.regular, in: Circle())
                 }
-                .buttonStyle(.plain)
-                .disabled(viewModel.isSending || viewModel.isHistoryLoadBlocked ||
-                          viewModel.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Send message")
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 8)
+            )
             .frame(maxHeight: .infinity, alignment: .bottom)
             .zIndex(1)
         }

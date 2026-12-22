@@ -4,7 +4,7 @@
     {
       "label": "xtool dev",
       "type": "shell",
-      "command": "xtool dev",
+      "command": "sh scripts/xtool-with-toolchain.sh dev",
       "isBackground": true,
       "problemMatcher": {
         "owner": "xtool",

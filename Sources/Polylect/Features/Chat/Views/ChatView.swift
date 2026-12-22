@@ -3,6 +3,8 @@ import SwiftUI
 struct ChatView: View {
     @State private var viewModel: ChatViewModel
     @State private var isSidebarOpen = false
+    @State private var sidebarProgress: CGFloat = 0
+    @State private var isDraggingSidebar = false
     @State private var dialog: ConversationDialog?
     @State private var renameTitle = ""
     @FocusState private var inputFocused: Bool
@@ -33,38 +35,48 @@ struct ChatView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let sidebarWidth = min(300, geometry.size.width * 0.85)
             ZStack(alignment: .leading) {
                 chatContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityHidden(isSidebarOpen)
 
-                if isSidebarOpen {
+                if sidebarProgress > 0 || isSidebarOpen || isDraggingSidebar {
                     Color.black.opacity(0.25)
+                        .opacity(sidebarProgress)
                         .ignoresSafeArea()
                         .onTapGesture { setSidebarOpen(false) }
+                        .allowsHitTesting(isSidebarOpen && !isDraggingSidebar)
+                        .accessibilityHidden(!isSidebarOpen)
                         .accessibilityLabel("Close sidebar")
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction { setSidebarOpen(false) }
-                        .transition(.opacity)
                         .zIndex(1)
+                }
 
-                    sidebar
-                        .frame(width: min(300, geometry.size.width * 0.85))
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
-                        .background {
-                            sidebarShape.fill(.clear)
-                                .glassEffect(.regular, in: sidebarShape)
-                                .ignoresSafeArea()
-                        }
-                        .shadow(color: .black.opacity(0.15), radius: 12, x: 4)
-                        .simultaneousGesture(DragGesture(minimumDistance: 25).onEnded { value in
-                            if value.translation.width < -50 &&
-                                abs(value.translation.width) > abs(value.translation.height) {
-                                setSidebarOpen(false)
-                            }
-                        })
-                        .transition(.move(edge: .leading))
-                        .zIndex(2)
+                sidebar
+                    .frame(width: sidebarWidth)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                    .background {
+                        sidebarShape.fill(.clear)
+                            .glassEffect(.regular, in: sidebarShape)
+                            .ignoresSafeArea()
+                    }
+                    .shadow(color: .black.opacity(0.15), radius: 12, x: 4)
+                    .offset(x: -sidebarWidth * (1 - sidebarProgress))
+                    .simultaneousGesture(sidebarDrag(width: sidebarWidth, opening: false))
+                    .allowsHitTesting(isSidebarOpen)
+                    .accessibilityHidden(!isSidebarOpen)
+                    .zIndex(2)
+
+                if !isSidebarOpen {
+                    Color.clear
+                        .frame(width: 20)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .gesture(sidebarDrag(width: sidebarWidth, opening: true))
+                        .accessibilityHidden(true)
+                        .zIndex(3)
                 }
             }
         }
@@ -94,9 +106,31 @@ struct ChatView: View {
     }
 
     private func setSidebarOpen(_ isOpen: Bool) {
-        withAnimation(.easeInOut(duration: 0.25)) {
+        isDraggingSidebar = false
+        withAnimation(.easeOut(duration: 0.25)) {
             isSidebarOpen = isOpen
+            sidebarProgress = isOpen ? 1 : 0
         }
+    }
+
+    private func sidebarDrag(width: CGFloat, opening: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                guard width > 0,
+                      abs(value.translation.width) > abs(value.translation.height) else { return }
+                if opening && !isDraggingSidebar {
+                    inputFocused = false
+                }
+                isDraggingSidebar = true
+                let startingProgress: CGFloat = opening ? 0 : 1
+                sidebarProgress = min(1, max(0, startingProgress + value.translation.width / width))
+            }
+            .onEnded { value in
+                guard isDraggingSidebar, width > 0 else { return }
+                let startingProgress: CGFloat = opening ? 0 : 1
+                let projectedProgress = startingProgress + value.predictedEndTranslation.width / width
+                setSidebarOpen(projectedProgress >= 0.5)
+            }
     }
 
     private var sidebar: some View {
@@ -176,7 +210,7 @@ struct ChatView: View {
                 .glassEffect(.regular, in: Circle())
                 .accessibilityLabel("Open sidebar")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(16)
+                .padding(.horizontal, 16)
                 .zIndex(1)
 
             if let storageError = viewModel.storageError {
@@ -198,7 +232,7 @@ struct ChatView: View {
                         .padding()
                         .background(message.sender == 0 ? Color.blue : Color(white: 0.2))
                         .foregroundColor(.white)
-                        .cornerRadius(16)
+                        .cornerRadius(10)
                         .frame(maxWidth: .infinity, alignment: message.sender == 0 ? .trailing : .leading)
                 }
                 .padding()

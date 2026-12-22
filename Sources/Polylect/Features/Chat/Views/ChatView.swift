@@ -1,10 +1,12 @@
 import SwiftUI
 
 struct ChatView: View {
+    let onSettings: () -> Void
     @State private var viewModel: ChatViewModel
     @State private var isSidebarOpen = false
     @State private var sidebarProgress: CGFloat = 0
     @State private var isDraggingSidebar = false
+    @State private var isToolbarHidden = false
     @State private var dialog: ConversationDialog?
     @State private var renameTitle = ""
     @FocusState private var inputFocused: Bool
@@ -29,8 +31,9 @@ struct ChatView: View {
         style: .continuous
     )
 
-    init(viewModel: ChatViewModel) {
+    init(viewModel: ChatViewModel, onSettings: @escaping () -> Void) {
         _viewModel = State(initialValue: viewModel)
+        self.onSettings = onSettings
     }
 
     var body: some View {
@@ -109,6 +112,7 @@ struct ChatView: View {
                 Text("This chat will be permanently deleted from this device.")
             }
         }
+        .toolbar(.hidden, for: .navigationBar)
         #if os(macOS)
         .onExitCommand {
             if isSidebarOpen { setSidebarOpen(false) }
@@ -150,22 +154,7 @@ struct ChatView: View {
     }
 
     private var chatContent: some View {
-
         ZStack {
-            Button {
-                setSidebarOpen(true)
-                inputFocused = false
-                } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(.title2)
-                }
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular, in: Circle())
-                .accessibilityLabel("Open sidebar")
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 16)
-                .zIndex(1)
-
             if let storageError = viewModel.storageError {
                 VStack {
                     Text(storageError).foregroundStyle(.red)
@@ -179,7 +168,7 @@ struct ChatView: View {
                 }
                 .padding(.horizontal)
             }
-            MessageList(messages: viewModel.messages) {
+            MessageList(messages: viewModel.messages, isToolbarHidden: $isToolbarHidden) {
                 inputFocused = false
             }
             .zIndex(0)
@@ -201,6 +190,42 @@ struct ChatView: View {
             )
             .frame(maxHeight: .infinity, alignment: .bottom)
             .zIndex(1)
+
+            chatToolbar
+                .frame(maxHeight: .infinity, alignment: .top)
+                .offset(y: isToolbarHidden ? -64 : 0)
+                .opacity((isToolbarHidden ? 0 : 1) * (1 - sidebarProgress))
+                .allowsHitTesting(!isToolbarHidden && sidebarProgress < 0.01)
+                .accessibilityHidden(isToolbarHidden || isSidebarOpen || sidebarProgress > 0)
+                .animation(.easeInOut(duration: 0.22), value: isToolbarHidden)
+                .zIndex(2)
         }
+    }
+
+    private var chatToolbar: some View {
+        HStack {
+            toolbarButton("sidebar.left", label: "Open sidebar") {
+                inputFocused = false
+                setSidebarOpen(true)
+            }
+            Spacer()
+            toolbarButton("gearshape", label: "Settings") {
+                inputFocused = false
+                onSettings()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+
+    private func toolbarButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .medium))
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }

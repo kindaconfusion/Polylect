@@ -12,7 +12,10 @@ struct PolylectApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ChatView(viewModel: ChatViewModel(service: chatService))
+            ChatView(viewModel: ChatViewModel(
+                service: chatService,
+                historyStore: FileChatHistoryStore()
+            ))
         }
     }
 }

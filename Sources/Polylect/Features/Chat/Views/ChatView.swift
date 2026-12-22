@@ -2,24 +2,203 @@ import SwiftUI
 
 struct ChatView: View {
     @State private var viewModel: ChatViewModel
+    @State private var isSidebarOpen = false
+    @State private var dialog: ConversationDialog?
+    @State private var renameTitle = ""
+
+    private enum ConversationDialog {
+        case rename(UUID)
+        case delete(UUID)
+
+        var title: String {
+            switch self {
+            case .rename: "Rename chat"
+            case .delete: "Delete chat?"
+            }
+        }
+    }
+
+    private let sidebarShape = UnevenRoundedRectangle(
+        topLeadingRadius: 0,
+        bottomLeadingRadius: 0,
+        bottomTrailingRadius: 32,
+        topTrailingRadius: 32,
+        style: .continuous
+    )
 
     init(viewModel: ChatViewModel) {
         _viewModel = State(initialValue: viewModel)
     }
 
     var body: some View {
-        VStack {
-                ScrollView {
-                    ForEach(viewModel.messages) { message in
-                        Text(message.content)
-                            .padding()
-                            .background(message.sender == 0 ? Color.blue : Color.gray)
-                            .foregroundColor(.white)
-                            .cornerRadius(10)
-                            .frame(maxWidth: .infinity, alignment: message.sender == 0 ? .trailing : .leading)
-                    }
-                    .padding()
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                chatContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityHidden(isSidebarOpen)
+
+                if isSidebarOpen {
+                    Color.black.opacity(0.25)
+                        .ignoresSafeArea()
+                        .onTapGesture { setSidebarOpen(false) }
+                        .accessibilityLabel("Close sidebar")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { setSidebarOpen(false) }
+                        .transition(.opacity)
+
+                    sidebar
+                        .frame(width: min(300, geometry.size.width * 0.85))
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                        .background {
+                            sidebarShape.fill(.clear)
+                                .glassEffect(.regular, in: sidebarShape)
+                                .ignoresSafeArea()
+                        }
+                        .shadow(color: .black.opacity(0.15), radius: 12, x: 4)
+                        .simultaneousGesture(DragGesture(minimumDistance: 25).onEnded { value in
+                            if value.translation.width < -50 &&
+                                abs(value.translation.width) > abs(value.translation.height) {
+                                setSidebarOpen(false)
+                            }
+                        })
+                        .transition(.move(edge: .leading))
                 }
+            }
+        }
+        .alert(dialog?.title ?? "", isPresented: Binding(
+            get: { dialog != nil },
+            set: { if !$0 { dialog = nil } }
+        ), presenting: dialog) { presented in
+            switch presented {
+            case .rename(let id):
+                TextField("Chat title", text: $renameTitle)
+                Button("Save") { viewModel.renameConversation(id, title: renameTitle) }
+                    .disabled(renameTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            case .delete(let id):
+                Button("Delete", role: .destructive) { viewModel.deleteConversation(id) }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: { presented in
+            if case .delete = presented {
+                Text("This chat will be permanently deleted from this device.")
+            }
+        }
+        #if os(macOS)
+        .onExitCommand {
+            if isSidebarOpen { setSidebarOpen(false) }
+        }
+        #endif
+    }
+
+    private func setSidebarOpen(_ isOpen: Bool) {
+        withAnimation(.easeInOut(duration: 0.25)) {
+            isSidebarOpen = isOpen
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Chats").font(.title2.bold())
+                Spacer()
+                Button {
+                    setSidebarOpen(false)
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .accessibilityLabel("Close sidebar")
+            }
+            Button {
+                viewModel.newChat()
+                setSidebarOpen(false)
+            } label: {
+                Label("New chat", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .disabled(viewModel.isHistoryLoadBlocked)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(viewModel.orderedConversations) { conversation in
+                        let selected = conversation.id == viewModel.selectedConversationID
+                        Button {
+                            viewModel.selectConversation(conversation.id)
+                            setSidebarOpen(false)
+                        } label: {
+                            Text(conversation.title)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(selected ? Color.accentColor.opacity(0.18) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 12))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .contextMenu {
+                            Button("Rename", systemImage: "pencil") {
+                                renameTitle = conversation.title
+                                dialog = .rename(conversation.id)
+                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                dialog = .delete(conversation.id)
+                            }
+                        }
+                        .accessibilityAction(named: Text("Rename")) {
+                            renameTitle = conversation.title
+                            dialog = .rename(conversation.id)
+                        }
+                        .accessibilityAction(named: Text("Delete")) {
+                            dialog = .delete(conversation.id)
+                        }
+                    }
+                }
+            }
+            .disabled(viewModel.isHistoryLoadBlocked)
+        }
+        .padding(20)
+    }
+
+    private var chatContent: some View {
+        VStack {
+            HStack {
+                Button {
+                    setSidebarOpen(true)
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.title2)
+                }
+                .accessibilityLabel("Open sidebar")
+
+                Spacer()
+            }
+            .padding(.horizontal)
+
+            if let storageError = viewModel.storageError {
+                VStack {
+                    Text(storageError).foregroundStyle(.red)
+                    Button("Retry history") {
+                        if viewModel.isHistoryLoadBlocked {
+                            viewModel.loadHistory()
+                        } else {
+                            viewModel.saveHistory()
+                        }
+                    }
+                }
+                .padding(.horizontal)
+            }
+
+            ScrollView {
+                ForEach(viewModel.messages) { message in
+                    Text(message.content)
+                        .padding()
+                        .background(message.sender == 0 ? Color.blue : Color.gray)
+                        .foregroundColor(.white)
+                        .cornerRadius(10)
+                        .frame(maxWidth: .infinity, alignment: message.sender == 0 ? .trailing : .leading)
+                }
+                .padding()
+            }
 
             if let errorMessage = viewModel.errorMessage {
                 Text(errorMessage)
@@ -27,20 +206,23 @@ struct ChatView: View {
                     .padding(.horizontal)
             }
 
-                HStack {
+            HStack {
                 TextField("Message...", text: $viewModel.input, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
+                    .disabled(viewModel.isHistoryLoadBlocked)
 
-                    Button {
+                Button {
                     Task { await viewModel.sendMessage() }
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title)
-                    }
-                .disabled(viewModel.isSending)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title)
                 }
-                .padding()
+                .disabled(viewModel.isSending || viewModel.isHistoryLoadBlocked ||
+                          viewModel.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Send message")
             }
+            .padding()
+        }
     }
 }

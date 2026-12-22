@@ -1,0 +1,181 @@
+import Foundation
+import Testing
+@testable import Polylect
+
+private final class MemoryHistoryStore: ChatHistoryStoring {
+    var history = ChatHistory()
+    var failLoad = false
+    var failSave = false
+
+    func load() throws -> ChatHistory {
+        if failLoad { throw CocoaError(.fileReadUnknown) }
+        return history
+    }
+
+    func save(_ history: ChatHistory) throws {
+        if failSave { throw CocoaError(.fileWriteUnknown) }
+        self.history = history
+    }
+}
+
+private struct EchoChatService: ChatServicing {
+    func reply(to messages: [Message]) async throws -> String {
+        "Reply to " + (messages.last?.content ?? "")
+    }
+}
+
+private actor PendingChatService: ChatServicing {
+    private(set) var requests: [[Message]] = []
+    private var replies: [Int: CheckedContinuation<String, Error>] = [:]
+    private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
+
+    func reply(to messages: [Message]) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            let index = requests.count
+            requests.append(messages)
+            replies[index] = continuation
+            let ready = waiters.filter { $0.0 <= requests.count }
+            waiters.removeAll { $0.0 <= requests.count }
+            for (_, waiter) in ready { waiter.resume() }
+        }
+    }
+
+    func waitForRequests(_ count: Int) async {
+        if requests.count >= count { return }
+        await withCheckedContinuation { waiters.append((count, $0)) }
+    }
+
+    func finish(_ index: Int, with reply: String) {
+        replies.removeValue(forKey: index)?.resume(returning: reply)
+    }
+}
+
+@Suite @MainActor
+struct ChatHistoryTests {
+    @Test func savesAndRestoresSelectedChat() async {
+        let store = MemoryHistoryStore()
+        let model = ChatViewModel(service: EchoChatService(), historyStore: store)
+        model.input = "First question"
+        await model.sendMessage()
+        let first = model.selectedConversationID!
+        model.newChat()
+        model.input = "Second question"
+        await model.sendMessage()
+        let second = model.selectedConversationID!
+        model.selectConversation(first)
+
+        let restored = ChatViewModel(service: EchoChatService(), historyStore: store)
+        #expect(restored.selectedConversationID == first)
+        #expect(restored.messages.map(\.content) == ["First question", "Reply to First question"])
+        #expect(restored.orderedConversations.first?.id == second)
+        #expect(restored.conversations.count == 2)
+        restored.selectConversation(second)
+        #expect(restored.messages.first?.content == "Second question")
+    }
+
+    @Test func switchedChatUsesItsOwnContextAndReceivesItsOwnReply() async {
+        let store = MemoryHistoryStore()
+        let service = PendingChatService()
+        let model = ChatViewModel(service: service, historyStore: store)
+        let first = model.selectedConversationID!
+        model.input = "One"
+        let firstSend = Task { await model.sendMessage() }
+        await service.waitForRequests(1)
+        model.newChat()
+        let second = model.selectedConversationID!
+        model.input = "Two"
+        let secondSend = Task { await model.sendMessage() }
+        await service.waitForRequests(2)
+        let requests = await service.requests
+        #expect(requests.map { $0.map(\.content) } == [["One"], ["Two"]])
+        await service.finish(0, with: "Answer one")
+        await firstSend.value
+        #expect(model.selectedConversationID == second)
+        #expect(model.messages.map(\.content) == ["Two"])
+        await service.finish(1, with: "Answer two")
+        await secondSend.value
+        model.selectConversation(first)
+        #expect(model.messages.map(\.content) == ["One", "Answer one"])
+        model.input = "Follow-up"
+        let followUp = Task { await model.sendMessage() }
+        await service.waitForRequests(3)
+        let updatedRequests = await service.requests
+        #expect(updatedRequests[2].map(\.content) == ["One", "Answer one", "Follow-up"])
+        await service.finish(2, with: "Follow-up answer")
+        await followUp.value
+    }
+
+    @Test func deletedChatDoesNotReturnWhenReplyFinishes() async {
+        let store = MemoryHistoryStore()
+        let service = PendingChatService()
+        let model = ChatViewModel(service: service, historyStore: store)
+        let id = model.selectedConversationID!
+        model.input = "Question"
+        let send = Task { await model.sendMessage() }
+        await service.waitForRequests(1)
+        model.deleteConversation(id)
+        await service.finish(0, with: "Late answer")
+        await send.value
+        #expect(!model.conversations.contains { $0.id == id })
+        #expect(store.history.conversations.isEmpty)
+        #expect(model.messages.isEmpty)
+    }
+
+    @Test func draftsRenameAndDelete() async {
+        let store = MemoryHistoryStore()
+        let model = ChatViewModel(service: EchoChatService(), historyStore: store)
+        let first = model.selectedConversationID!
+        model.input = "  A question  "
+        await model.sendMessage()
+        model.input = "Draft"
+        model.newChat()
+        let empty = model.selectedConversationID!
+        model.input = "Another draft"
+        model.selectConversation(first)
+        #expect(model.input == "Draft")
+        model.renameConversation(first, title: "  Saved title  ")
+        #expect(store.history.conversations.first?.title == "Saved title")
+        #expect(store.history.conversations.count == 1)
+        model.selectConversation(empty)
+        #expect(model.input == "Another draft")
+        model.deleteConversation(empty)
+        #expect(model.selectedConversationID == first)
+        model.deleteConversation(first)
+        #expect(model.messages.isEmpty)
+        #expect(store.history.conversations.isEmpty)
+    }
+
+    @Test func storageFailuresAreVisibleAndRecoverable() async {
+        let store = MemoryHistoryStore()
+        store.failLoad = true
+        let model = ChatViewModel(service: EchoChatService(), historyStore: store)
+        #expect(model.isHistoryLoadBlocked)
+        #expect(model.storageError != nil)
+        model.newChat()
+        #expect(model.conversations.isEmpty)
+        store.failLoad = false
+        model.loadHistory()
+        #expect(!model.isHistoryLoadBlocked)
+        store.failSave = true
+        model.input = "Question"
+        await model.sendMessage()
+        #expect(model.storageError != nil)
+        #expect(model.messages.count == 2)
+        store.failSave = false
+        model.saveHistory()
+        #expect(model.storageError == nil)
+        #expect(store.history.conversations.first?.messages.count == 2)
+    }
+
+    @Test func fileStoreRoundTrip() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = FileChatHistoryStore(fileURL: directory.appendingPathComponent("history.json"))
+        #expect(try store.load().conversations.isEmpty)
+        let chat = Conversation(title: "Saved", messages: [Message(content: "Hello", sender: 0)])
+        try store.save(ChatHistory(conversations: [chat], selectedConversationID: chat.id))
+        let loaded = try store.load()
+        #expect(loaded.selectedConversationID == chat.id)
+        #expect(loaded.conversations.first?.messages.first?.content == "Hello")
+    }
+}

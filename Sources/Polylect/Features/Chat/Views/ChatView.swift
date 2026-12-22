@@ -5,6 +5,7 @@ struct ChatView: View {
     @State private var isSidebarOpen = false
     @State private var dialog: ConversationDialog?
     @State private var renameTitle = ""
+    @FocusState private var inputFocused: Bool
 
     private enum ConversationDialog {
         case rename(UUID)
@@ -162,19 +163,21 @@ struct ChatView: View {
     }
 
     private var chatContent: some View {
-        VStack {
-            HStack {
-                Button {
-                    setSidebarOpen(true)
+
+        ZStack {
+            Button {
+                setSidebarOpen(true)
+                inputFocused = false
                 } label: {
                     Image(systemName: "sidebar.left")
                         .font(.title2)
                 }
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular, in: Circle())
                 .accessibilityLabel("Open sidebar")
-
-                Spacer()
-            }
-            .padding(.horizontal)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(16)
+                .zIndex(1)
 
             if let storageError = viewModel.storageError {
                 VStack {
@@ -189,19 +192,20 @@ struct ChatView: View {
                 }
                 .padding(.horizontal)
             }
-            ZStack{
-
-
             ScrollView {
                 ForEach(viewModel.messages) { message in
                     Text(message.content)
                         .padding()
-                        .background(message.sender == 0 ? Color.blue : Color.DarkGray)
+                        .background(message.sender == 0 ? Color.blue : Color(white: 0.2))
                         .foregroundColor(.white)
-                        .cornerRadius(10)
+                        .cornerRadius(16)
                         .frame(maxWidth: .infinity, alignment: message.sender == 0 ? .trailing : .leading)
                 }
                 .padding()
+            }.zIndex(0)
+            .scrollDismissesKeyboard(.interactively)
+            .onTapGesture {
+                inputFocused = false
             }
 
             if let errorMessage = viewModel.errorMessage {
@@ -217,6 +221,7 @@ struct ChatView: View {
                     .padding(12)
                     .disabled(viewModel.isHistoryLoadBlocked)
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+                    .focused($inputFocused)
 
                 Button {
                     Task { await viewModel.sendMessage() }
@@ -234,7 +239,7 @@ struct ChatView: View {
             .padding(.horizontal)
             .padding(.bottom, 8)
             .frame(maxHeight: .infinity, alignment: .bottom)
-        }
+            .zIndex(1)
         }
     }
 }

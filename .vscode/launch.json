@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "xtool dev",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "echo xtool dev task started",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "xtool dev"
+    }
+  ]
+}

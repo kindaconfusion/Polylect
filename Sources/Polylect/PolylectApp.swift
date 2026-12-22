@@ -4,7 +4,7 @@ import SwiftUI
 struct PolylectApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ChatView()
         }
     }
 }

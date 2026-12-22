@@ -16,9 +16,22 @@ let package = Package(
             targets: ["Polylect"]
         ),
     ],
+    dependencies: [
+        .package(
+            url: "https://github.com/MacPaw/OpenAI.git",
+            from: "0.4.0"
+        ),
+    ],
     targets: [
         .target(
-            name: "Polylect"
+            name: "Polylect",
+            dependencies: [
+                .product(name: "OpenAI", package: "OpenAI"),
+            ]
+        ),
+        .testTarget(
+            name: "PolylectTests",
+            dependencies: ["Polylect"]
         ),
     ]
 )

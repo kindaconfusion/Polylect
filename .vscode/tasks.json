@@ -5,11 +5,26 @@
       "label": "xtool dev",
       "type": "shell",
       "command": "xtool dev",
-      "problemMatcher": [],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "xtool",
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^",
+          "endsPattern": ".*"
+        }
+      },
       "presentation": {
         "reveal": "always",
         "panel": "dedicated",
         "clear": true
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
       }
     }
   ]

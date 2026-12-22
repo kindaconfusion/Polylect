@@ -1,0 +1,4 @@
+import OpenAI
+
+struct ChatService {
+}

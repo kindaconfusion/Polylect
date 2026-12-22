@@ -45,6 +45,7 @@ struct ChatView: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction { setSidebarOpen(false) }
                         .transition(.opacity)
+                        .zIndex(1)
 
                     sidebar
                         .frame(width: min(300, geometry.size.width * 0.85))
@@ -62,6 +63,7 @@ struct ChatView: View {
                             }
                         })
                         .transition(.move(edge: .leading))
+                        .zIndex(2)
                 }
             }
         }
@@ -187,12 +189,14 @@ struct ChatView: View {
                 }
                 .padding(.horizontal)
             }
+            ZStack{
+
 
             ScrollView {
                 ForEach(viewModel.messages) { message in
                     Text(message.content)
                         .padding()
-                        .background(message.sender == 0 ? Color.blue : Color.gray)
+                        .background(message.sender == 0 ? Color.blue : Color.DarkGray)
                         .foregroundColor(.white)
                         .cornerRadius(10)
                         .frame(maxWidth: .infinity, alignment: message.sender == 0 ? .trailing : .leading)
@@ -208,21 +212,29 @@ struct ChatView: View {
 
             HStack {
                 TextField("Message...", text: $viewModel.input, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
                     .lineLimit(1...4)
+                    .padding(12)
                     .disabled(viewModel.isHistoryLoadBlocked)
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
 
                 Button {
                     Task { await viewModel.sendMessage() }
                 } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.title)
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .glassEffect(.regular, in: Circle())
                 }
+                .buttonStyle(.plain)
                 .disabled(viewModel.isSending || viewModel.isHistoryLoadBlocked ||
                           viewModel.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send message")
             }
-            .padding()
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
         }
     }
 }

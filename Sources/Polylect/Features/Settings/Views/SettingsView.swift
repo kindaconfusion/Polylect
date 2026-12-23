@@ -1,19 +1,40 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @State private var showingConnectionConfig = false
+    let viewModel: SettingsViewModel
+    @State private var editingConnection: APISettings?
 
     var body: some View {
         Form {
-            DisclosureGroup("API Connections") {
-                Button("OpenRouter") { showingConnectionConfig = true }
+            if let error = viewModel.storageError {
+                Section {
+                    Text(error).foregroundStyle(.red)
+                    if viewModel.isLoadBlocked {
+                        Button("Retry Loading") { viewModel.load() }
+                    }
+                }
             }
+
+            Section("API Connections") {
+                ForEach(viewModel.settings.APIs) { connection in
+                    Button(connection.name.isEmpty ? connection.URL : connection.name) {
+                        editingConnection = connection
+                    }
+                    .swipeActions {
+                        Button("Delete", role: .destructive) {
+                            viewModel.deleteConnection(connection.id)
+                        }
+                    }
+                }
+                Button("Add Connection") { editingConnection = APISettings() }
+            }
+            .disabled(viewModel.isLoadBlocked)
         }
         .navigationTitle("Settings")
         .toolbar(.visible, for: .navigationBar)
-        .sheet(isPresented: $showingConnectionConfig) {
+        .sheet(item: $editingConnection) { connection in
             NavigationStack {
-                APIConfigView()
+                APIConfigView(connection: connection, viewModel: viewModel) { viewModel.saveConnection($0) }
             }
         }
     }

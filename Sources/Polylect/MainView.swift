@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AppView: View {
+    let settingsViewModel: SettingsViewModel
     let chatViewModel: ChatViewModel
     @State private var showingSettings = false
 
@@ -22,7 +23,7 @@ struct AppView: View {
         }
         .fullScreenCover(isPresented: $showingSettings) {
             NavigationStack {
-                SettingsView()
+                SettingsView(viewModel: settingsViewModel)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showingSettings = false }

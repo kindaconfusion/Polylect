@@ -10,9 +10,11 @@ struct PolylectApp: App {
         host: "leblanc.tail6c7cc.ts.net"
     )
 
+    @State private var settingsViewModel = SettingsViewModel(settingsStore: FileSettingsStore())
+
     var body: some Scene {
         WindowGroup {
-            AppView(chatViewModel: ChatViewModel(
+            AppView(settingsViewModel: settingsViewModel, chatViewModel: ChatViewModel(
                 service: chatService,
                 historyStore: FileChatHistoryStore()
             ))

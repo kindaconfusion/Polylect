@@ -1,6 +1,6 @@
 import Foundation
 
-struct Conversation: Identifiable, Codable, Sendable {
+struct Conversation: Identifiable, Sendable {
     var id: UUID = UUID()
     var title: String = "New chat"
     var messages: [Message] = []
@@ -8,7 +8,7 @@ struct Conversation: Identifiable, Codable, Sendable {
     var updatedAt: Date = Date()
 }
 
-struct ChatHistory: Codable, Sendable {
+struct ChatHistory: Sendable {
     var conversations: [Conversation] = []
     var selectedConversationID: UUID?
 }

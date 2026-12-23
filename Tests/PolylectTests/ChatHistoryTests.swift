@@ -167,15 +167,43 @@ struct ChatHistoryTests {
         #expect(store.history.conversations.first?.messages.count == 2)
     }
 
-    @Test func fileStoreRoundTrip() throws {
+    @Test func sqliteStorePersistsChangesAcrossReopens() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = FileChatHistoryStore(fileURL: directory.appendingPathComponent("history.json"))
-        #expect(try store.load().conversations.isEmpty)
-        let chat = Conversation(title: "Saved", messages: [Message(content: "Hello", sender: 0)])
-        try store.save(ChatHistory(conversations: [chat], selectedConversationID: chat.id))
-        let loaded = try store.load()
-        #expect(loaded.selectedConversationID == chat.id)
-        #expect(loaded.conversations.first?.messages.first?.content == "Hello")
+        let databaseURL = directory.appendingPathComponent("history.sqlite3")
+        let first = Message(content: "First", sender: 0, createdAt: Date(timeIntervalSince1970: 20))
+        let second = Message(content: "Second", sender: 1, createdAt: Date(timeIntervalSince1970: 10))
+        var chat = Conversation(title: "Saved", messages: [first, second])
+
+        do {
+            let store = SQLiteChatHistoryStore(databaseURL: databaseURL)
+            #expect(try store.load().conversations.isEmpty)
+            try store.save(ChatHistory(conversations: [chat], selectedConversationID: chat.id))
+        }
+
+        do {
+            let store = SQLiteChatHistoryStore(databaseURL: databaseURL)
+            let history = try store.load()
+            #expect(history.selectedConversationID == chat.id)
+            #expect(history.conversations.first?.id == chat.id)
+            #expect(history.conversations.first?.messages.map(\.id) == [first.id, second.id])
+
+            chat.title = "Renamed"
+            chat.messages.append(Message(content: "Third", sender: 0))
+            try store.save(ChatHistory(conversations: [chat], selectedConversationID: chat.id))
+        }
+
+        do {
+            let store = SQLiteChatHistoryStore(databaseURL: databaseURL)
+            let history = try store.load()
+            #expect(history.conversations.first?.title == "Renamed")
+            #expect(history.conversations.first?.messages.map(\.content) == ["First", "Second", "Third"])
+            try store.save(ChatHistory())
+        }
+
+        let store = SQLiteChatHistoryStore(databaseURL: databaseURL)
+        let history = try store.load()
+        #expect(history.conversations.isEmpty)
+        #expect(history.selectedConversationID == nil)
     }
 }

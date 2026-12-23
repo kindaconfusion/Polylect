@@ -1,6 +1,6 @@
 import Foundation
 
-struct Message: Identifiable, Codable, Sendable {
+struct Message: Identifiable, Sendable {
     var id: UUID = UUID()
     var content: String
     var sender: Int

@@ -10,7 +10,7 @@ struct AppView: View {
             TabView {
                 Tab("Chat", systemImage: "bubble.left") {
                     NavigationStack {
-                        ChatView(viewModel: chatViewModel) {
+                        ChatView(viewModel: chatViewModel, connections: settingsViewModel.settings.APIs) {
                             showingSettings = true
                         }
                     }

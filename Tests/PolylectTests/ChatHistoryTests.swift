@@ -19,7 +19,9 @@ private final class MemoryHistoryStore: ChatHistoryStoring {
 }
 
 private struct EchoChatService: ChatServicing {
-    func reply(to messages: [Message]) async throws -> String {
+    func listModels() async throws -> [String] { ["test-model"] }
+
+    func reply(to messages: [Message], model: String) async throws -> String {
         "Reply to " + (messages.last?.content ?? "")
     }
 }
@@ -29,7 +31,9 @@ private actor PendingChatService: ChatServicing {
     private var replies: [Int: CheckedContinuation<String, Error>] = [:]
     private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
 
-    func reply(to messages: [Message]) async throws -> String {
+    func listModels() async throws -> [String] { ["test-model"] }
+
+    func reply(to messages: [Message], model: String) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             let index = requests.count
             requests.append(messages)
@@ -55,6 +59,7 @@ struct ChatHistoryTests {
     @Test func savesAndRestoresSelectedChat() async {
         let store = MemoryHistoryStore()
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
+        await model.loadModels()
         model.input = "First question"
         await model.sendMessage()
         let first = model.selectedConversationID!
@@ -77,6 +82,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         let service = PendingChatService()
         let model = ChatViewModel(service: service, historyStore: store)
+        await model.loadModels()
         let first = model.selectedConversationID!
         model.input = "One"
         let firstSend = Task { await model.sendMessage() }
@@ -109,6 +115,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         let service = PendingChatService()
         let model = ChatViewModel(service: service, historyStore: store)
+        await model.loadModels()
         let id = model.selectedConversationID!
         model.input = "Question"
         let send = Task { await model.sendMessage() }
@@ -124,6 +131,7 @@ struct ChatHistoryTests {
     @Test func draftsRenameAndDelete() async {
         let store = MemoryHistoryStore()
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
+        await model.loadModels()
         let first = model.selectedConversationID!
         model.input = "  A question  "
         await model.sendMessage()
@@ -149,6 +157,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         store.failLoad = true
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
+        await model.loadModels()
         #expect(model.isHistoryLoadBlocked)
         #expect(model.storageError != nil)
         model.newChat()

@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ChatView: View {
+    let connections: [APISettings]
+    @State private var modelReload = 0
     let onSettings: () -> Void
     @State private var viewModel: ChatViewModel
     @State private var isSidebarOpen = false
@@ -10,6 +12,11 @@ struct ChatView: View {
     @State private var dialog: ConversationDialog?
     @State private var renameTitle = ""
     @FocusState private var inputFocused: Bool
+
+    private struct ModelRequest: Equatable {
+        let connections: [APISettings]
+        let reload: Int
+    }
 
     private enum ConversationDialog {
         case rename(UUID)
@@ -31,8 +38,9 @@ struct ChatView: View {
         style: .continuous
     )
 
-    init(viewModel: ChatViewModel, onSettings: @escaping () -> Void) {
+    init(viewModel: ChatViewModel, connections: [APISettings], onSettings: @escaping () -> Void) {
         _viewModel = State(initialValue: viewModel)
+        self.connections = connections
         self.onSettings = onSettings
     }
 
@@ -171,6 +179,25 @@ struct ChatView: View {
             MessageList(messages: viewModel.messages, isToolbarHidden: $isToolbarHidden) {
                 inputFocused = false
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ChatComposer(
+                    input: $viewModel.input,
+                    selectedModel: $viewModel.selectedModel,
+                    inputFocused: $inputFocused,
+                    availableModels: viewModel.availableModels,
+                    isLoadingModels: viewModel.isLoadingModels,
+                    modelLoadError: viewModel.modelLoadError,
+                    onReloadModels: { modelReload += 1 },
+                    isSending: viewModel.isSending,
+                    isBlocked: viewModel.isHistoryLoadBlocked,
+                    onSend: {
+                        Task { await viewModel.sendMessage() }
+                    }
+                )
+            }
+            .task(id: ModelRequest(connections: connections, reload: modelReload)) {
+                await viewModel.loadModels(connections: connections)
+            }
             .zIndex(0)
 
             if let errorMessage = viewModel.errorMessage {
@@ -178,18 +205,6 @@ struct ChatView: View {
                     .foregroundStyle(.red)
                     .padding(.horizontal)
             }
-
-            ChatComposer(
-                input: $viewModel.input,
-                inputFocused: $inputFocused,
-                isSending: viewModel.isSending,
-                isBlocked: viewModel.isHistoryLoadBlocked,
-                onSend: {
-                    Task { await viewModel.sendMessage() }
-                }
-            )
-            .frame(maxHeight: .infinity, alignment: .bottom)
-            .zIndex(1)
 
             chatToolbar
                 .frame(maxHeight: .infinity, alignment: .top)

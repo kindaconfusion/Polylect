@@ -31,7 +31,6 @@ struct MessageList: View {
             }
             .padding()
             .padding(.top, 48)
-            .padding(.bottom, 64)
         }
         .scrollDismissesKeyboard(.interactively)
         .onScrollPhaseChange { _, phase in

@@ -44,6 +44,17 @@ final class SettingsViewModel {
         _ = save(updated)
     }
 
+    func resetSettings() {
+        do {
+            try settingsStore.reset()
+            settings = AppSettings()
+            isLoadBlocked = false
+            storageError = nil
+        } catch {
+            storageError = "Could not reset settings: \(error.localizedDescription)"
+        }
+    }
+
     private func save(_ updated: AppSettings) -> Bool {
         do {
             try settingsStore.save(updated)

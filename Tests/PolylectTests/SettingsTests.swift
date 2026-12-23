@@ -6,6 +6,7 @@ private final class MemorySettingsStore: SettingsStoring {
     var settings = AppSettings()
     var failLoad = false
     var failSave = false
+    var failReset = false
 
     func load() throws -> AppSettings {
         if failLoad { throw CocoaError(.fileReadUnknown) }
@@ -15,6 +16,11 @@ private final class MemorySettingsStore: SettingsStoring {
     func save(_ settings: AppSettings) throws {
         if failSave { throw CocoaError(.fileWriteUnknown) }
         self.settings = settings
+    }
+
+    func reset() throws {
+        if failReset { throw CocoaError(.fileWriteUnknown) }
+        settings = AppSettings()
     }
 }
 
@@ -55,5 +61,37 @@ struct SettingsTests {
         let connection = APISettings(name: "Example", URL: "https://example.com")
         try store.save(AppSettings(APIs: [connection]))
         #expect(try store.load().APIs.first?.id == connection.id)
+    }
+
+    @Test func resetRecoversFromBlockedLoad() {
+        let store = MemorySettingsStore()
+        store.settings.APIs = [APISettings(name: "Example")]
+        store.failLoad = true
+        let model = SettingsViewModel(settingsStore: store)
+        store.failReset = true
+        model.resetSettings()
+        #expect(model.isLoadBlocked)
+        #expect(model.storageError != nil)
+        #expect(store.settings.APIs.count == 1)
+
+        store.failReset = false
+        model.resetSettings()
+        #expect(!model.isLoadBlocked)
+        #expect(model.storageError == nil)
+        #expect(model.settings.APIs.isEmpty)
+        #expect(store.settings.APIs.isEmpty)
+    }
+
+    @Test func fileResetRemovesUnreadableSettings() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("settings.json")
+        try Data("invalid JSON".utf8).write(to: url)
+        let store = FileSettingsStore(fileURL: url)
+        try store.reset()
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(try store.load().APIs.isEmpty)
+        try store.reset()
     }
 }

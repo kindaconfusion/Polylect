@@ -3,6 +3,7 @@ import Foundation
 protocol SettingsStoring {
     func load() throws -> AppSettings
     func save(_ settings: AppSettings) throws
+    func reset() throws
 }
 
 struct FileSettingsStore: SettingsStoring {
@@ -37,5 +38,14 @@ struct FileSettingsStore: SettingsStoring {
             withIntermediateDirectories: true
         )
         try data.write(to: url, options: .atomic)
+    }
+
+    func reset() throws {
+        let url = try settingsURL()
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            // The settings are already at their defaults.
+        }
     }
 }

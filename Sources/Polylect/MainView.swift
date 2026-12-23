@@ -17,7 +17,7 @@ struct AppView: View {
                 }
 
                 Tab("Characters", systemImage: "person.fill") {
-                    // bleh
+                    CharacterView()
                 }
             }
         }

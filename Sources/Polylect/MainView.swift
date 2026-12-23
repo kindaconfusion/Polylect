@@ -5,20 +5,29 @@ struct AppView: View {
     @State private var showingSettings = false
 
     var body: some View {
-        TabView {
-            Tab("Chat", systemImage: "bubble.left") {
-                NavigationStack {
-                    ChatView(viewModel: chatViewModel) {
-                        showingSettings = true
-                    }
-                    .navigationDestination(isPresented: $showingSettings) {
-                        SettingsView()
+        ZStack {
+            TabView {
+                Tab("Chat", systemImage: "bubble.left") {
+                    NavigationStack {
+                        ChatView(viewModel: chatViewModel) {
+                            showingSettings = true
+                        }
                     }
                 }
-            }
 
-            Tab("Characters", systemImage: "person.fill") {
-                // bleh
+                Tab("Characters", systemImage: "person.fill") {
+                    // bleh
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showingSettings) {
+            NavigationStack {
+                SettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingSettings = false }
+                        }
+                    }
             }
         }
     }

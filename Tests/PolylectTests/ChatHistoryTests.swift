@@ -19,8 +19,6 @@ private final class MemoryHistoryStore: ChatHistoryStoring {
 }
 
 private struct EchoChatService: ChatServicing {
-    func listModels() async throws -> [String] { ["test-model"] }
-
     func reply(to messages: [Message], model: String) async throws -> String {
         "Reply to " + (messages.last?.content ?? "")
     }
@@ -30,8 +28,6 @@ private actor PendingChatService: ChatServicing {
     private(set) var requests: [[Message]] = []
     private var replies: [Int: CheckedContinuation<String, Error>] = [:]
     private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
-
-    func listModels() async throws -> [String] { ["test-model"] }
 
     func reply(to messages: [Message], model: String) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
@@ -59,7 +55,7 @@ struct ChatHistoryTests {
     @Test func savesAndRestoresSelectedChat() async {
         let store = MemoryHistoryStore()
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
-        await model.loadModels()
+        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
         model.input = "First question"
         await model.sendMessage()
         let first = model.selectedConversationID!
@@ -82,7 +78,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         let service = PendingChatService()
         let model = ChatViewModel(service: service, historyStore: store)
-        await model.loadModels()
+        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
         let first = model.selectedConversationID!
         model.input = "One"
         let firstSend = Task { await model.sendMessage() }
@@ -115,7 +111,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         let service = PendingChatService()
         let model = ChatViewModel(service: service, historyStore: store)
-        await model.loadModels()
+        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
         let id = model.selectedConversationID!
         model.input = "Question"
         let send = Task { await model.sendMessage() }
@@ -131,7 +127,7 @@ struct ChatHistoryTests {
     @Test func draftsRenameAndDelete() async {
         let store = MemoryHistoryStore()
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
-        await model.loadModels()
+        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
         let first = model.selectedConversationID!
         model.input = "  A question  "
         await model.sendMessage()
@@ -157,7 +153,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         store.failLoad = true
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
-        await model.loadModels()
+        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
         #expect(model.isHistoryLoadBlocked)
         #expect(model.storageError != nil)
         model.newChat()
@@ -214,5 +210,24 @@ struct ChatHistoryTests {
         let history = try store.load()
         #expect(history.conversations.isEmpty)
         #expect(history.selectedConversationID == nil)
+    }
+}
+
+extension ChatHistoryTests {
+    @Test func selectorTracksEnabledModelsPerConnection() {
+        let chat = ChatViewModel(service: EchoChatService(), historyStore: MemoryHistoryStore())
+        let first = APISettings(models: .init(enabled: ["a"], unavailable: ["b"]))
+        var second = APISettings(models: .init(enabled: ["a"]))
+        chat.configureModels(connections: [first, second])
+        #expect(chat.availableModels.map(\.name) == ["a", "a"])
+        chat.selectedModel = chat.availableModels.last
+        second.name = "Renamed"
+        chat.configureModels(connections: [first, second])
+        #expect(chat.selectedModel?.connectionName == "Renamed")
+        second.models?.enabled.removeAll()
+        chat.configureModels(connections: [first, second])
+        #expect(chat.selectedModel?.id.connection == first.id)
+        chat.configureModels(connections: [second])
+        #expect(chat.selectedModel == nil)
     }
 }

@@ -2,7 +2,6 @@ import Foundation
 import OpenAI
 
 protocol ChatServicing: Sendable {
-    func listModels() async throws -> [String]
     func reply(to messages: [Message], model: String) async throws -> String
 }
 

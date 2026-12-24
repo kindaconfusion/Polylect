@@ -95,3 +95,27 @@ struct SettingsTests {
         try store.reset()
     }
 }
+
+extension SettingsTests {
+    @Test func modelPreferencesSurviveRefreshAndJSON() throws {
+        var connection = APISettings()
+        let legacy = try JSONEncoder().encode(connection)
+        let decoded = try JSONDecoder().decode(APISettings.self, from: legacy)
+        #expect(decoded.enabledModels.isEmpty)
+
+        connection.models = ModelPreferences(enabled: ["a", "b"])
+        connection.models?.validate(against: ["a", "new"])
+        let data = try JSONEncoder().encode(connection)
+        var restored = try JSONDecoder().decode(APISettings.self, from: data)
+        #expect(restored.enabledModels == ["a"])
+        #expect(restored.models?.unavailable == ["b"])
+        restored.models?.validate(against: [])
+        #expect(restored.enabledModels.isEmpty)
+        restored.models?.validate(against: ["a", "b", "new"])
+        #expect(restored.enabledModels == ["a", "b"])
+        restored.models?.validate(against: ["a"])
+        restored.models?.unavailable.removeAll()
+        restored.models?.validate(against: ["a", "b"])
+        #expect(restored.enabledModels == ["a"])
+    }
+}

@@ -18,11 +18,8 @@ struct SettingsView: View {
 
             Section("API Connections") {
                 ForEach(viewModel.settings.APIs) { connection in
-                    Button {
+                    ConnectionButton(connection: connection) {
                         editingConnection = connection
-                    } label: {
-                        Text(connection.name.isEmpty ? connection.URL : connection.name)
-                            .foregroundStyle(.white)
                     }
                     .swipeActions {
                         Button("Delete", role: .destructive) {

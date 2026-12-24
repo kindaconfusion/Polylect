@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ChatView: View {
     let connections: [APISettings]
-    @State private var modelReload = 0
     let onSettings: () -> Void
     @State private var viewModel: ChatViewModel
     @State private var isSidebarOpen = false
@@ -12,11 +11,6 @@ struct ChatView: View {
     @State private var dialog: ConversationDialog?
     @State private var renameTitle = ""
     @FocusState private var inputFocused: Bool
-
-    private struct ModelRequest: Equatable {
-        let connections: [APISettings]
-        let reload: Int
-    }
 
     private enum ConversationDialog {
         case rename(UUID)
@@ -185,9 +179,7 @@ struct ChatView: View {
                     selectedModel: $viewModel.selectedModel,
                     inputFocused: $inputFocused,
                     availableModels: viewModel.availableModels,
-                    isLoadingModels: viewModel.isLoadingModels,
-                    modelLoadError: viewModel.modelLoadError,
-                    onReloadModels: { modelReload += 1 },
+                    onSettings: onSettings,
                     isSending: viewModel.isSending,
                     isBlocked: viewModel.isHistoryLoadBlocked,
                     onSend: {
@@ -195,8 +187,8 @@ struct ChatView: View {
                     }
                 )
             }
-            .task(id: ModelRequest(connections: connections, reload: modelReload)) {
-                await viewModel.loadModels(connections: connections)
+            .onChange(of: connections, initial: true) {
+                viewModel.configureModels(connections: connections)
             }
             .zIndex(0)
 

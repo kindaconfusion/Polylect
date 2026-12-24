@@ -5,18 +5,12 @@ struct ChatComposer: View {
     @Binding var selectedModel: ChatModel?
     var inputFocused: FocusState<Bool>.Binding
     let availableModels: [ChatModel]
-    let isLoadingModels: Bool
-    let modelLoadError: String?
-    let onReloadModels: () -> Void
+    let onSettings: () -> Void
     let isSending: Bool
     let isBlocked: Bool
     let onSend: () -> Void
 
-    private var modelLabel: String {
-        if let selectedModel { return selectedModel.name }
-        if isLoadingModels { return "Loading models…" }
-        return modelLoadError == nil ? "Select model" : "Models unavailable"
-    }
+    private var modelLabel: String { selectedModel?.name ?? "No models enabled" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -30,20 +24,15 @@ struct ChatComposer: View {
 
             HStack {
                 Menu {
-                    if let modelLoadError {
-                        Text(modelLoadError)
-                    } else if availableModels.isEmpty && !isLoadingModels {
-                        Text("No models returned")
-                    }
-                    if !availableModels.isEmpty {
+                    if availableModels.isEmpty {
+                        Button("Enable models in Settings", action: onSettings)
+                    } else {
                         Picker("Model", selection: $selectedModel) {
                             ForEach(availableModels) { model in
                                 Text("\(model.name) · \(model.connectionName)").tag(Optional(model))
                             }
                         }
                     }
-                    Button("Reload models", action: onReloadModels)
-                        .disabled(isLoadingModels)
                 } label: {
                     HStack(spacing: 5) {
                         Text(modelLabel)

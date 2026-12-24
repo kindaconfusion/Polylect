@@ -6,7 +6,7 @@ struct ChatView: View {
     @State private var viewModel: ChatViewModel
     @State private var isSidebarOpen = false
     @State private var sidebarProgress: CGFloat = 0
-    @State private var isDraggingSidebar = false
+    @State private var lastSidebarDragTranslation: CGFloat?
     @State private var isToolbarHidden = false
     @State private var dialog: ConversationDialog?
     @State private var renameTitle = ""
@@ -48,12 +48,12 @@ struct ChatView: View {
                     .simultaneousGesture(sidebarDrag(width: sidebarWidth, opening: true))
                     .accessibilityHidden(isSidebarOpen)
 
-                if sidebarProgress > 0 || isSidebarOpen || isDraggingSidebar {
+                if sidebarProgress > 0 || isSidebarOpen {
                     Color.black.opacity(0.25)
                         .opacity(sidebarProgress)
                         .ignoresSafeArea()
                         .onTapGesture { setSidebarOpen(false) }
-                        .allowsHitTesting(isSidebarOpen && !isDraggingSidebar)
+                        .allowsHitTesting(isSidebarOpen)
                         .accessibilityHidden(!isSidebarOpen)
                         .accessibilityLabel("Close sidebar")
                         .accessibilityAddTraits(.isButton)
@@ -89,12 +89,12 @@ struct ChatView: View {
                     }
                     .shadow(color: .black.opacity(0.15), radius: 12, x: 4)
                     .offset(x: -sidebarWidth * (1 - sidebarProgress))
-                    .simultaneousGesture(sidebarDrag(width: sidebarWidth, opening: false))
                     .allowsHitTesting(isSidebarOpen)
                     .accessibilityHidden(!isSidebarOpen)
                     .zIndex(2)
 
             }
+            .simultaneousGesture(sidebarDrag(width: sidebarWidth, opening: false))
         }
         .alert(dialog?.title ?? "", isPresented: Binding(
             get: { dialog != nil },
@@ -123,7 +123,7 @@ struct ChatView: View {
     }
 
     private func setSidebarOpen(_ isOpen: Bool) {
-        isDraggingSidebar = false
+        lastSidebarDragTranslation = nil
         withAnimation(.easeOut(duration: 0.25)) {
             isSidebarOpen = isOpen
             sidebarProgress = isOpen ? 1 : 0
@@ -134,23 +134,24 @@ struct ChatView: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
                 guard opening ? !isSidebarOpen : isSidebarOpen,
-                      width > 0,
-                      abs(value.translation.width) > abs(value.translation.height) else { return }
-                if !isDraggingSidebar {
-                    guard opening ? value.translation.width > 0 : value.translation.width < 0 else { return }
+                      width > 0 else { return }
+                let translation = value.translation.width
+                if lastSidebarDragTranslation == nil {
+                    guard abs(translation) > abs(value.translation.height),
+                          opening ? translation > 0 : translation < 0 else { return }
+                    if opening {
+                        inputFocused = false
+                    }
                 }
-                if opening && !isDraggingSidebar {
-                    inputFocused = false
-                }
-                isDraggingSidebar = true
-                let startingProgress: CGFloat = opening ? 0 : 1
-                sidebarProgress = min(1, max(0, startingProgress + value.translation.width / width))
+                let delta = translation - (lastSidebarDragTranslation ?? 0)
+                lastSidebarDragTranslation = translation
+                sidebarProgress = min(1, max(0, sidebarProgress + delta / width))
             }
             .onEnded { value in
                 guard opening ? !isSidebarOpen : isSidebarOpen,
-                      isDraggingSidebar, width > 0 else { return }
-                let startingProgress: CGFloat = opening ? 0 : 1
-                let projectedProgress = startingProgress + value.predictedEndTranslation.width / width
+                      let lastSidebarDragTranslation, width > 0 else { return }
+                let remainingTranslation = value.predictedEndTranslation.width - lastSidebarDragTranslation
+                let projectedProgress = sidebarProgress + remainingTranslation / width
                 setSidebarOpen(projectedProgress >= 0.5)
             }
     }
@@ -173,6 +174,7 @@ struct ChatView: View {
             MessageList(messages: viewModel.messages, isToolbarHidden: $isToolbarHidden) {
                 inputFocused = false
             }
+            .scrollDisabled(sidebarProgress > 0)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ChatComposer(
                     input: $viewModel.input,

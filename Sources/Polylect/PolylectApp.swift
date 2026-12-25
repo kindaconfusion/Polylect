@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import Foundation
 import SwiftUI
 
@@ -15,3 +16,4 @@ struct PolylectApp: App {
         }
     }
 }
+#endif

@@ -26,11 +26,17 @@ let package = Package(
             name: "Polylect",
             dependencies: [
                 .product(name: "OpenAI", package: "OpenAI"),
+                .target(name: "CSQLite", condition: .when(platforms: [.linux])),
             ]
         ),
+        .systemLibrary(name: "CSQLite", path: "Sources/CSQLite", pkgConfig: "sqlite3",
+                       providers: [.apt(["libsqlite3-dev"]), .brew(["sqlite3"])]),
         .testTarget(
             name: "PolylectTests",
-            dependencies: ["Polylect"]
+            dependencies: [
+                "Polylect",
+                .target(name: "CSQLite", condition: .when(platforms: [.linux])),
+            ]
         ),
     ]
 )

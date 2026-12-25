@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import SwiftUI
 
 struct MessageList: View {
@@ -79,3 +80,4 @@ struct MessageList: View {
         .onTapGesture(perform: onTap)
     }
 }
+#endif

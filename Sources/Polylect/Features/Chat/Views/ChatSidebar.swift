@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import SwiftUI
 
 struct ChatSidebar: View {
@@ -60,3 +61,4 @@ struct ChatSidebar: View {
         .padding(20)
     }
 }
+#endif

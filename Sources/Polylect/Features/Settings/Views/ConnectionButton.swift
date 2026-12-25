@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import SwiftUI
 
 struct ConnectionButton: View {
@@ -40,3 +41,4 @@ struct ConnectionButton: View {
         .buttonStyle(.plain)
     }
 }
+#endif

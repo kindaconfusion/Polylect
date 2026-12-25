@@ -2,10 +2,10 @@ import SwiftUI
 
 struct ConnectionButton: View {
     let connection: APISettings
-    let onSend: () -> Void
+    let onSelect: (UUID) -> Void
     var body: some View {
         Button {
-            onSend()
+            onSelect(connection.id)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "server.rack")

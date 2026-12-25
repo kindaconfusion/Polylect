@@ -17,6 +17,12 @@ struct APISettings: Codable, Identifiable, Equatable {
     }
 }
 
+// Each presentation owns a fresh draft, even when reopening the same connection.
+struct ConnectionEditorSession: Identifiable {
+    let id = UUID()
+    let connection: APISettings
+}
+
 struct ModelPreferences: Codable, Equatable {
     var enabled: Set<String> = []
     var unavailable: Set<String> = []

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     let viewModel: SettingsViewModel
-    @State private var editingConnection: APISettings?
+    @State private var editorSession: ConnectionEditorSession?
     @State private var showingResetConfirmation = false
 
     var body: some View {
@@ -18,8 +18,8 @@ struct SettingsView: View {
 
             Section("API Connections") {
                 ForEach(viewModel.settings.APIs) { connection in
-                    ConnectionButton(connection: connection) {
-                        editingConnection = connection
+                    ConnectionButton(connection: connection) { id in
+                        editorSession = viewModel.editor(for: id)
                     }
                     .swipeActions {
                         Button("Delete", role: .destructive) {
@@ -27,7 +27,9 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Button("Add Connection") { editingConnection = APISettings() }
+                Button("Add Connection") {
+                    editorSession = ConnectionEditorSession(connection: APISettings())
+                }
             }
             .disabled(viewModel.isLoadBlocked)
 
@@ -45,10 +47,11 @@ struct SettingsView: View {
         } message: {
             Text("This deletes all saved API connections and API keys. This cannot be undone.")
         }
-        .sheet(item: $editingConnection) { connection in
+        .sheet(item: $editorSession) { session in
             NavigationStack {
-                APIConfigView(connection: connection, viewModel: viewModel) { viewModel.saveConnection($0) }
+                APIConfigView(connection: session.connection, viewModel: viewModel) { viewModel.saveConnection($0) }
             }
+            .id(session.id)
         }
     }
 }

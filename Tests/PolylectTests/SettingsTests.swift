@@ -39,6 +39,31 @@ struct SettingsTests {
         #expect(store.settings.APIs.isEmpty)
     }
 
+    @Test func editorSelectsConnectionByIDAndResetsDraftIdentity() throws {
+        let store = MemorySettingsStore()
+        let first = APISettings(name: "Same name", URL: "https://first.example")
+        let second = APISettings(name: "Same name", URL: "https://second.example")
+        store.settings.APIs = [first, second]
+        let model = SettingsViewModel(settingsStore: store)
+
+        let firstSession = try #require(model.editor(for: first.id))
+        let secondSession = try #require(model.editor(for: second.id))
+        #expect(firstSession.connection == first)
+        #expect(secondSession.connection == second)
+        #expect(firstSession.id != secondSession.id)
+
+        var edited = secondSession.connection
+        edited.name = "Updated second"
+        #expect(model.saveConnection(edited))
+        let reopened = try #require(model.editor(for: second.id))
+        #expect(reopened.connection == edited)
+        #expect(reopened.id != secondSession.id)
+        #expect(store.settings.APIs == [first, edited])
+
+        model.deleteConnection(second.id)
+        #expect(model.editor(for: second.id) == nil)
+    }
+
     @Test func handlesStorageFailures() {
         let store = MemorySettingsStore()
         store.failLoad = true

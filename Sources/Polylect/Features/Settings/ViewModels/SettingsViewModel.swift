@@ -25,6 +25,12 @@ final class SettingsViewModel {
         }
     }
 
+    func editor(for id: UUID) -> ConnectionEditorSession? {
+        settings.APIs.first(where: { $0.id == id }).map {
+            ConnectionEditorSession(connection: $0)
+        }
+    }
+
     @discardableResult
     func saveConnection(_ connection: APISettings) -> Bool {
         guard !isLoadBlocked else { return false }

@@ -1,17 +1,6 @@
 import Foundation
 import Observation
 
-struct ChatModel: Identifiable, Hashable, Sendable {
-    struct ID: Hashable, Sendable {
-        let connection: UUID
-        let name: String
-    }
-
-    let id: ID
-    let connectionName: String
-    var name: String { id.name }
-}
-
 @MainActor
 @Observable
 final class ChatViewModel {
@@ -26,8 +15,28 @@ final class ChatViewModel {
     private(set) var storageError: String?
     private(set) var isHistoryLoadBlocked = false
 
-    private(set) var availableModels: [ChatModel] = []
-    var selectedModel: ChatModel?
+    private(set) var availableModels: [LanguageModel] = []
+    private(set) var modelConnectionNames: [UUID: String] = [:]
+    private var defaultModelID: UUID?
+
+    var selectedModelID: UUID? {
+        get {
+            let savedID = conversations.first { $0.id == selectedConversationID }?.selectedModelID
+            if let savedID, availableModels.contains(where: { $0.id == savedID }) { return savedID }
+            return defaultModelID
+        }
+        set {
+            defaultModelID = newValue
+            guard let index = conversations.firstIndex(where: { $0.id == selectedConversationID }),
+                  conversations[index].selectedModelID != newValue else { return }
+            conversations[index].selectedModelID = newValue
+            saveHistory()
+        }
+    }
+
+    var selectedModel: LanguageModel? {
+        availableModels.first { $0.id == selectedModelID }
+    }
 
     init(service: (any ChatServicing)? = nil, historyStore: any ChatHistoryStoring) {
         self.injectedService = service
@@ -90,7 +99,7 @@ final class ChatViewModel {
            current.messages.isEmpty, input.isEmpty {
             return
         }
-        let conversation = Conversation()
+        let conversation = Conversation(selectedModelID: selectedModelID)
         conversations.append(conversation)
         selectedConversationID = conversation.id
         saveHistory()
@@ -148,30 +157,34 @@ final class ChatViewModel {
     }
 
     func configureModels(connections: [APISettings]) {
-        let previousSelection = selectedModel?.id
+        let previousSelection = defaultModelID
         modelServices = [:]
-        availableModels = connections.flatMap { connection -> [ChatModel] in
+        modelConnectionNames = [:]
+        availableModels = connections.flatMap { connection -> [LanguageModel] in
             guard !connection.enabledModels.isEmpty,
                   let service = injectedService ?? ChatService.configured(for: connection) else { return [] }
-            modelServices[connection.id] = service
             let name = connection.name.isEmpty ? (URLComponents(string: connection.URL)?.host ?? "API") : connection.name
-            return connection.enabledModels.sorted().map {
-                ChatModel(id: .init(connection: connection.id, name: $0), connectionName: name)
+            let models = connection.enabledModels.sorted { $0.name < $1.name }
+            for model in models {
+                modelServices[model.id] = service
+                modelConnectionNames[model.id] = name
             }
+            return models
         }
-        selectedModel = availableModels.first { $0.id == previousSelection } ?? availableModels.first
+        defaultModelID = availableModels.first { $0.id == previousSelection }?.id ?? availableModels.first?.id
     }
 
     func sendMessage() async {
         let content = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isHistoryLoadBlocked, !content.isEmpty,
-              let model = selectedModel, availableModels.contains(model),
-              let service = modelServices[model.id.connection],
+              let model = selectedModel,
+              let service = modelServices[model.id],
               let id = selectedConversationID, !sendingIDs.contains(id),
               let index = conversations.firstIndex(where: { $0.id == id }) else { return }
 
         sendingIDs.insert(id)
         errors.removeValue(forKey: id)
+        conversations[index].selectedModelID = model.id
         if conversations[index].messages.isEmpty, conversations[index].title == "New chat" {
             let singleLine = content.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             conversations[index].title = String(singleLine.prefix(48))
@@ -184,7 +197,7 @@ final class ChatViewModel {
         defer { sendingIDs.remove(id) }
 
         do {
-            let reply = try await service.reply(to: context, model: model.name)
+            let reply = try await service.reply(to: context, model: model)
             guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
             conversations[index].messages.append(Message(content: reply, sender: 1))
             conversations[index].updatedAt = Date()

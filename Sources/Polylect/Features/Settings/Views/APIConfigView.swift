@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import SwiftUI
 
 struct APIConfigView: View {
@@ -13,7 +14,7 @@ struct APIConfigView: View {
     @State private var confirmRemoval = false
 
     private var missing: [String] {
-        connection.models?.unavailable.sorted() ?? []
+        connection.models?.unavailable.map(\.name).sorted() ?? []
     }
 
     var body: some View {
@@ -44,7 +45,7 @@ struct APIConfigView: View {
                 if loading { ProgressView("Fetching models…") }
                 if let loadError { Text(loadError).foregroundStyle(.red) }
                 if let available, available.isEmpty { Text("No models returned.") }
-                ForEach(available ?? connection.enabledModels.sorted(), id: \.self) { name in
+                ForEach(available ?? connection.enabledModels.map(\.name).sorted(), id: \.self) { name in
                     Toggle(name, isOn: enabled(name))
                 }
             }
@@ -93,14 +94,10 @@ struct APIConfigView: View {
 
     private func enabled(_ name: String) -> Binding<Bool> {
         Binding {
-            connection.enabledModels.contains(name)
+            connection.enabledModels.contains { $0.name == name }
         } set: { enabled in
             var models = connection.models ?? ModelPreferences()
-            if enabled {
-                models.enabled.insert(name)
-            } else {
-                models.enabled.remove(name)
-            }
+            models.setEnabled(enabled, name: name)
             connection.models = models
         }
     }
@@ -127,3 +124,4 @@ struct APIConfigView: View {
         }
     }
 }
+#endif

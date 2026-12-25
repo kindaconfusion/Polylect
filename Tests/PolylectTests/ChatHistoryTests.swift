@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(SQLite3)
+import SQLite3
+#else
+import CSQLite
+#endif
 import Testing
 @testable import Polylect
 
@@ -19,20 +24,22 @@ private final class MemoryHistoryStore: ChatHistoryStoring {
 }
 
 private struct EchoChatService: ChatServicing {
-    func reply(to messages: [Message], model: String) async throws -> String {
+    func reply(to messages: [Message], model: LanguageModel) async throws -> String {
         "Reply to " + (messages.last?.content ?? "")
     }
 }
 
 private actor PendingChatService: ChatServicing {
     private(set) var requests: [[Message]] = []
+    private(set) var requestedModels: [LanguageModel] = []
     private var replies: [Int: CheckedContinuation<String, Error>] = [:]
     private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
 
-    func reply(to messages: [Message], model: String) async throws -> String {
+    func reply(to messages: [Message], model: LanguageModel) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             let index = requests.count
             requests.append(messages)
+            requestedModels.append(model)
             replies[index] = continuation
             let ready = waiters.filter { $0.0 <= requests.count }
             waiters.removeAll { $0.0 <= requests.count }
@@ -52,10 +59,39 @@ private actor PendingChatService: ChatServicing {
 
 @Suite @MainActor
 struct ChatHistoryTests {
+    @Test func modelSelectionIsRestoredPerChat() async {
+        let store = MemoryHistoryStore()
+        let firstModel = LanguageModel(name: "a")
+        let secondModel = LanguageModel(name: "b")
+        let connections = [APISettings(models: .init(enabled: [firstModel, secondModel]))]
+        let chat = ChatViewModel(service: EchoChatService(), historyStore: store)
+        chat.configureModels(connections: connections)
+        chat.input = "First"
+        await chat.sendMessage()
+        let first = chat.selectedConversationID!
+        chat.selectedModelID = secondModel.id
+        chat.newChat()
+        #expect(chat.selectedModelID == secondModel.id)
+        chat.selectedModelID = firstModel.id
+        chat.input = "Second"
+        await chat.sendMessage()
+        let second = chat.selectedConversationID!
+        chat.selectConversation(first)
+        #expect(chat.selectedModelID == secondModel.id)
+
+        let restored = ChatViewModel(service: EchoChatService(), historyStore: store)
+        restored.configureModels(connections: connections)
+        #expect(restored.selectedModelID == secondModel.id)
+        restored.selectConversation(second)
+        #expect(restored.selectedModelID == firstModel.id)
+        restored.configureModels(connections: [APISettings(models: .init(enabled: [secondModel]))])
+        #expect(restored.selectedModelID == secondModel.id)
+    }
+
     @Test func savesAndRestoresSelectedChat() async {
         let store = MemoryHistoryStore()
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
-        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
+        model.configureModels(connections: [APISettings(models: .init(enabled: [LanguageModel(name: "test-model")]))])
         model.input = "First question"
         await model.sendMessage()
         let first = model.selectedConversationID!
@@ -78,7 +114,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         let service = PendingChatService()
         let model = ChatViewModel(service: service, historyStore: store)
-        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
+        model.configureModels(connections: [APISettings(models: .init(enabled: [LanguageModel(name: "test-model")]))])
         let first = model.selectedConversationID!
         model.input = "One"
         let firstSend = Task { await model.sendMessage() }
@@ -89,6 +125,8 @@ struct ChatHistoryTests {
         let secondSend = Task { await model.sendMessage() }
         await service.waitForRequests(2)
         let requests = await service.requests
+        let requestedModels = await service.requestedModels
+        #expect(requestedModels.map(\.id) == [model.selectedModel!.id, model.selectedModel!.id])
         #expect(requests.map { $0.map(\.content) } == [["One"], ["Two"]])
         await service.finish(0, with: "Answer one")
         await firstSend.value
@@ -111,7 +149,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         let service = PendingChatService()
         let model = ChatViewModel(service: service, historyStore: store)
-        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
+        model.configureModels(connections: [APISettings(models: .init(enabled: [LanguageModel(name: "test-model")]))])
         let id = model.selectedConversationID!
         model.input = "Question"
         let send = Task { await model.sendMessage() }
@@ -127,7 +165,7 @@ struct ChatHistoryTests {
     @Test func draftsRenameAndDelete() async {
         let store = MemoryHistoryStore()
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
-        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
+        model.configureModels(connections: [APISettings(models: .init(enabled: [LanguageModel(name: "test-model")]))])
         let first = model.selectedConversationID!
         model.input = "  A question  "
         await model.sendMessage()
@@ -153,7 +191,7 @@ struct ChatHistoryTests {
         let store = MemoryHistoryStore()
         store.failLoad = true
         let model = ChatViewModel(service: EchoChatService(), historyStore: store)
-        model.configureModels(connections: [APISettings(models: .init(enabled: ["test-model"]))])
+        model.configureModels(connections: [APISettings(models: .init(enabled: [LanguageModel(name: "test-model")]))])
         #expect(model.isHistoryLoadBlocked)
         #expect(model.storageError != nil)
         model.newChat()
@@ -178,7 +216,8 @@ struct ChatHistoryTests {
         let databaseURL = directory.appendingPathComponent("history.sqlite3")
         let first = Message(content: "First", sender: 0, createdAt: Date(timeIntervalSince1970: 20))
         let second = Message(content: "Second", sender: 1, createdAt: Date(timeIntervalSince1970: 10))
-        var chat = Conversation(title: "Saved", messages: [first, second])
+        let modelID = UUID()
+        var chat = Conversation(title: "Saved", messages: [first, second], selectedModelID: modelID)
 
         do {
             let store = SQLiteChatHistoryStore(databaseURL: databaseURL)
@@ -191,9 +230,11 @@ struct ChatHistoryTests {
             let history = try store.load()
             #expect(history.selectedConversationID == chat.id)
             #expect(history.conversations.first?.id == chat.id)
+            #expect(history.conversations.first?.selectedModelID == modelID)
             #expect(history.conversations.first?.messages.map(\.id) == [first.id, second.id])
 
             chat.title = "Renamed"
+            chat.selectedModelID = nil
             chat.messages.append(Message(content: "Third", sender: 0))
             try store.save(ChatHistory(conversations: [chat], selectedConversationID: chat.id))
         }
@@ -202,6 +243,7 @@ struct ChatHistoryTests {
             let store = SQLiteChatHistoryStore(databaseURL: databaseURL)
             let history = try store.load()
             #expect(history.conversations.first?.title == "Renamed")
+            #expect(history.conversations.first?.selectedModelID == nil)
             #expect(history.conversations.first?.messages.map(\.content) == ["First", "Second", "Third"])
             try store.save(ChatHistory())
         }
@@ -211,22 +253,55 @@ struct ChatHistoryTests {
         #expect(history.conversations.isEmpty)
         #expect(history.selectedConversationID == nil)
     }
+
+    @Test func sqliteStoreMigratesExistingConversations() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("history.sqlite3")
+        let id = UUID()
+        var database: OpaquePointer?
+        #expect(sqlite3_open(url.path, &database) == SQLITE_OK)
+        guard let database else { return }
+        let result = sqlite3_exec(database, """
+            CREATE TABLE conversations (
+                id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL,
+                created_at REAL NOT NULL, updated_at REAL NOT NULL, position INTEGER NOT NULL
+            );
+            INSERT INTO conversations VALUES ('\(id.uuidString)', 'Existing', 0, 0, 0);
+            """, nil, nil, nil)
+        sqlite3_close(database)
+        #expect(result == SQLITE_OK)
+
+        let store = SQLiteChatHistoryStore(databaseURL: url)
+        var history = try store.load()
+        #expect(history.conversations.first?.id == id)
+        #expect(history.conversations.first?.selectedModelID == nil)
+        let modelID = UUID()
+        history.conversations[0].selectedModelID = modelID
+        try store.save(history)
+        #expect(try store.load().conversations.first?.selectedModelID == modelID)
+    }
 }
 
 extension ChatHistoryTests {
     @Test func selectorTracksEnabledModelsPerConnection() {
         let chat = ChatViewModel(service: EchoChatService(), historyStore: MemoryHistoryStore())
-        let first = APISettings(models: .init(enabled: ["a"], unavailable: ["b"]))
-        var second = APISettings(models: .init(enabled: ["a"]))
+        let first = APISettings(models: .init(enabled: [LanguageModel(name: "a")], unavailable: [LanguageModel(name: "b")]))
+        var second = APISettings(models: .init(enabled: [LanguageModel(name: "a")]))
         chat.configureModels(connections: [first, second])
         #expect(chat.availableModels.map(\.name) == ["a", "a"])
-        chat.selectedModel = chat.availableModels.last
+        let firstID = first.enabledModels.first!.id
+        let secondID = second.enabledModels.first!.id
+        #expect(firstID != secondID)
+        chat.selectedModelID = secondID
         second.name = "Renamed"
         chat.configureModels(connections: [first, second])
-        #expect(chat.selectedModel?.connectionName == "Renamed")
+        #expect(chat.selectedModelID == secondID)
+        #expect(chat.modelConnectionNames[secondID] == "Renamed")
         second.models?.enabled.removeAll()
         chat.configureModels(connections: [first, second])
-        #expect(chat.selectedModel?.id.connection == first.id)
+        #expect(chat.selectedModelID == firstID)
         chat.configureModels(connections: [second])
         #expect(chat.selectedModel == nil)
     }

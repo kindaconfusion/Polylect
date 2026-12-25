@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(SQLite3)
 import SQLite3
+#else
+import CSQLite
+#endif
 
 @MainActor
 protocol ChatHistoryStoring {
@@ -20,7 +24,7 @@ struct SQLiteChatHistoryStore: ChatHistoryStoring {
                 history.selectedConversationID = $0.text(0).flatMap(UUID.init(uuidString:))
             }
             try database.run("""
-                SELECT id, title, created_at, updated_at FROM conversations ORDER BY position
+                SELECT id, title, created_at, updated_at, selected_model_id FROM conversations ORDER BY position
                 """) { row in
                 let id = try row.uuid(0)
                 var messages: [Message] = []
@@ -37,7 +41,8 @@ struct SQLiteChatHistoryStore: ChatHistoryStoring {
                 }
                 history.conversations.append(Conversation(
                     id: id, title: row.text(1) ?? "", messages: messages,
-                    createdAt: row.date(2), updatedAt: row.date(3)
+                    createdAt: row.date(2), updatedAt: row.date(3),
+                    selectedModelID: row.text(4).flatMap(UUID.init(uuidString:))
                 ))
             }
             return history
@@ -78,7 +83,8 @@ struct SQLiteChatHistoryStore: ChatHistoryStoring {
                     title TEXT NOT NULL,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
-                    position INTEGER NOT NULL
+                    position INTEGER NOT NULL,
+                    selected_model_id TEXT
                 );
                 CREATE TABLE IF NOT EXISTS messages (
                     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -90,6 +96,13 @@ struct SQLiteChatHistoryStore: ChatHistoryStoring {
                     PRIMARY KEY (conversation_id, position)
                 );
                 """)
+            var hasSelectedModelID = false
+            try database.run("PRAGMA table_info(conversations)") { row in
+                if row.text(1) == "selected_model_id" { hasSelectedModelID = true }
+            }
+            if !hasSelectedModelID {
+                try database.execute("ALTER TABLE conversations ADD COLUMN selected_model_id TEXT")
+            }
         }
         return database
     }
@@ -103,15 +116,17 @@ struct SQLiteChatHistoryStore: ChatHistoryStoring {
             let id = conversation.id.uuidString
             removedIDs.remove(id)
             try database.run("""
-                INSERT INTO conversations (id, title, created_at, updated_at, position)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO conversations (id, title, created_at, updated_at, position, selected_model_id)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT (id) DO UPDATE SET title = excluded.title,
                     created_at = excluded.created_at, updated_at = excluded.updated_at,
-                    position = excluded.position
+                    position = excluded.position, selected_model_id = excluded.selected_model_id
                 WHERE title != excluded.title OR created_at != excluded.created_at
                     OR updated_at != excluded.updated_at OR position != excluded.position
+                    OR selected_model_id IS NOT excluded.selected_model_id
                 """, [.text(id), .text(conversation.title), .real(conversation.createdAt.timeIntervalSinceReferenceDate),
-                      .real(conversation.updatedAt.timeIntervalSinceReferenceDate), .integer(position)])
+                      .real(conversation.updatedAt.timeIntervalSinceReferenceDate), .integer(position),
+                      .text(conversation.selectedModelID?.uuidString)])
             for (index, message) in conversation.messages.enumerated() {
                 try database.run("""
                     INSERT INTO messages (conversation_id, position, id, content, sender, created_at)

@@ -2,7 +2,7 @@ import Foundation
 import OpenAI
 
 protocol ChatServicing: Sendable {
-    func reply(to messages: [Message], model: String) async throws -> String
+    func reply(to messages: [Message], model: LanguageModel) async throws -> String
 }
 
 struct ChatService: ChatServicing {
@@ -46,7 +46,7 @@ struct ChatService: ChatServicing {
         try await client.models().data.map(\.id)
     }
 
-    func reply(to messages: [Message], model: String) async throws -> String {
+    func reply(to messages: [Message], model: LanguageModel) async throws -> String {
         let history: [ChatQuery.ChatCompletionMessageParam] = messages.map { message in
             if message.sender == 0 {
                 return .user(.init(content: .string(message.content)))
@@ -54,7 +54,7 @@ struct ChatService: ChatServicing {
             return .assistant(.init(content: .textContent(message.content)))
         }
 
-        let result = try await client.chats(query: ChatQuery(messages: history, model: model))
+        let result = try await client.chats(query: ChatQuery(messages: history, model: model.name))
         guard let reply = result.choices.first?.message.content,
               !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ReplyError.emptyReply

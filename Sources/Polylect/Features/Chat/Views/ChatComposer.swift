@@ -1,16 +1,18 @@
+#if canImport(SwiftUI)
 import SwiftUI
 
 struct ChatComposer: View {
     @Binding var input: String
-    @Binding var selectedModel: ChatModel?
+    @Binding var selectedModelID: UUID?
     var inputFocused: FocusState<Bool>.Binding
-    let availableModels: [ChatModel]
+    let availableModels: [LanguageModel]
+    let modelConnectionNames: [UUID: String]
     let onSettings: () -> Void
     let isSending: Bool
     let isBlocked: Bool
     let onSend: () -> Void
 
-    private var modelLabel: String { selectedModel?.name ?? "No models enabled" }
+    private var modelLabel: String { availableModels.first { $0.id == selectedModelID }?.name ?? "No models enabled" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -27,9 +29,9 @@ struct ChatComposer: View {
                     if availableModels.isEmpty {
                         Button("Enable models in Settings", action: onSettings)
                     } else {
-                        Picker("Model", selection: $selectedModel) {
+                        Picker("Model", selection: $selectedModelID) {
                             ForEach(availableModels) { model in
-                                Text("\(model.name) · \(model.connectionName)").tag(Optional(model))
+                                Text("\(model.name) · \(modelConnectionNames[model.id] ?? "API")").tag(Optional(model.id))
                             }
                         }
                     }
@@ -62,7 +64,7 @@ struct ChatComposer: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isSending || isBlocked || selectedModel == nil ||
+                .disabled(isSending || isBlocked || selectedModelID == nil ||
                           input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send message")
             }
@@ -74,3 +76,4 @@ struct ChatComposer: View {
         .padding(.bottom, 8)
     }
 }
+#endif

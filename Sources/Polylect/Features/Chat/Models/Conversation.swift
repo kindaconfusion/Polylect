@@ -6,6 +6,7 @@ struct Conversation: Identifiable, Sendable {
     var messages: [Message] = []
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
+    var selectedModelID: UUID?
 }
 
 struct ChatHistory: Sendable {

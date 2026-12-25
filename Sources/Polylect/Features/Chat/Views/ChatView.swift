@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import SwiftUI
 
 struct ChatView: View {
@@ -178,9 +179,10 @@ struct ChatView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ChatComposer(
                     input: $viewModel.input,
-                    selectedModel: $viewModel.selectedModel,
+                    selectedModelID: $viewModel.selectedModelID,
                     inputFocused: $inputFocused,
                     availableModels: viewModel.availableModels,
+                    modelConnectionNames: viewModel.modelConnectionNames,
                     onSettings: onSettings,
                     isSending: viewModel.isSending,
                     isBlocked: viewModel.isHistoryLoadBlocked,
@@ -238,3 +240,4 @@ struct ChatView: View {
         .accessibilityLabel(label)
     }
 }
+#endif
